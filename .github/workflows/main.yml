@@ -1,0 +1,57 @@
+name: Upload Movie to Archive.org
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: 'لینکی دایرێکتی ڤیدیۆکە (.mp4)'
+        required: true
+        type: string
+      identifier:
+        description: 'ناوێکی تایبەت بێ بۆشایی (نموونە: my-movie-01)'
+        required: true
+        type: string
+      title:
+        description: 'ناونیشانی فیلمەکە'
+        required: true
+        type: string
+      description:
+        description: 'پوختەی فیلمەکە'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download video to GitHub server
+        env:
+          VIDEO_URL: ${{ github.event.inputs.video_url }}
+        run: |
+          curl -L -f --retry 3 -o movie.mp4 "$VIDEO_URL"
+          ls -lh movie.mp4
+
+      - name: Install Internet Archive CLI
+        run: pip install internetarchive
+
+      - name: Upload directly to Archive.org
+        env:
+          IA_ACCESS: ${{ secrets.IA_ACCESS_KEY }}
+          IA_SECRET: ${{ secrets.IA_SECRET_KEY }}
+          IDENTIFIER: ${{ github.event.inputs.identifier }}
+          TITLE: ${{ github.event.inputs.title }}
+          DESCRIPTION: ${{ github.event.inputs.description }}
+        run: |
+          mkdir -p ~/.config
+          printf "[s3]\naccess = %s\nsecret = %s\n" "$IA_ACCESS" "$IA_SECRET" > ~/.config/ia.ini
+
+          ia upload "$IDENTIFIER" movie.mp4 \
+            --metadata="mediatype:movies" \
+            --metadata="title:$TITLE" \
+            --metadata="description:$DESCRIPTION"
+
+          echo "=========================================="
+          echo "لینکی ئامادەکراو بۆ Firebase:"
+          echo "https://archive.org/download/$IDENTIFIER/movie.mp4"
+          echo "=========================================="
