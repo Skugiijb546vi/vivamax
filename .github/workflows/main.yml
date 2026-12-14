@@ -8,11 +8,11 @@ on:
         required: true
         type: string
       identifier:
-        description: 'ناوێکی تایبەت بە ئینگلیزی (نموونە: kurd-movie-01)'
+        description: 'ناوێکی ئینگلیزی بێ بۆشایی (نموونە: film-2026-01)'
         required: true
         type: string
       title:
-        description: 'ناونیشانی فیلمەکە'
+        description: 'ناونیشانی فیلمەکە (بە کوردی یان ئینگلیزی)'
         required: true
         type: string
       description:
@@ -67,7 +67,7 @@ jobs:
           DESCRIPTION: ${{ github.event.inputs.description }}
         run: |
           python3 - << 'EOF'
-          import os, re, sys
+          import os, re, sys, time
           from internetarchive import upload
 
           access_key = os.environ["RAW_ACCESS"].strip()
@@ -76,12 +76,14 @@ jobs:
           title = os.environ["TITLE"].strip()
           description = os.environ["DESCRIPTION"].strip()
 
-          identifier = re.sub(r'[^a-zA-Z0-9_.-]', '-', raw_id)
-          if len(identifier) < 5:
-              identifier = f"{identifier}-movie"
+          clean_id = re.sub(r'[^a-zA-Z0-9_.-]+', '-', raw_id).strip('.-_')
+          if len(clean_id) < 5 or not clean_id[0].isalnum():
+              clean_id = f"kurd-movie-{int(time.time())}"
+
+          print(f"Using Archive Identifier: {clean_id}")
 
           res = upload(
-              identifier,
+              clean_id,
               files=["movie.mp4"],
               metadata={
                   "mediatype": "movies",
@@ -100,6 +102,6 @@ jobs:
 
           print("==========================================")
           print("✅ بە سەرکەوتوویی بارکرا! لینکی Firebase:")
-          print(f"https://archive.org/download/{identifier}/movie.mp4")
+          print(f"https://archive.org/download/{clean_id}/movie.mp4")
           print("==========================================")
           EOF
