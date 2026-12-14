@@ -25,6 +25,11 @@ jobs:
   transfer:
     runs-on: ubuntu-latest
     steps:
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
       - name: Download and convert any video format to MP4
         env:
           VIDEO_URL: ${{ github.event.inputs.video_url }}
@@ -51,7 +56,7 @@ jobs:
           ls -lh movie.mp4
 
       - name: Install Internet Archive library
-        run: pip install internetarchive
+        run: pip install -q internetarchive
 
       - name: Upload directly to Archive.org
         env:
@@ -71,7 +76,6 @@ jobs:
           title = os.environ["TITLE"].strip()
           description = os.environ["DESCRIPTION"].strip()
 
-          # ڕێکخستنی ناوەکە بە شێوەی ئۆتۆماتیکی ئەگەر زۆر کورت بوو یان هێمای هەڵەی تێدابوو
           identifier = re.sub(r'[^a-zA-Z0-9_.-]', '-', raw_id)
           if len(identifier) < 5:
               identifier = f"{identifier}-movie"
