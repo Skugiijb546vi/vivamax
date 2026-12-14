@@ -25,14 +25,20 @@ jobs:
   transfer:
     runs-on: ubuntu-latest
     steps:
-      - name: Download video to GitHub server
+      - name: Download and verify video
         env:
           VIDEO_URL: ${{ github.event.inputs.video_url }}
         run: |
-          curl -L -f --retry 3 -o movie.mp4 "$VIDEO_URL"
+          curl -L -f --retry 3 -A "Mozilla/5.0" -o movie.mp4 "$VIDEO_URL"
           ls -lh movie.mp4
+          MIME=$(file -b --mime-type movie.mp4)
+          echo "File type: $MIME"
+          if [[ "$MIME" == text/* || "$MIME" == application/json ]]; then
+            echo "❌ هەڵە: ئەم لینکە ڤیدیۆی ڕاستەوخۆ نییە، بەڵکو پەڕەی HTMLـە! تکایە لینکی دایرێکتی .mp4 دابنێ."
+            exit 1
+          fi
 
-      - name: Install Internet Archive CLI
+      - name: Install Internet Archive library
         run: pip install internetarchive
 
       - name: Upload directly to Archive.org
@@ -43,16 +49,44 @@ jobs:
           TITLE: ${{ github.event.inputs.title }}
           DESCRIPTION: ${{ github.event.inputs.description }}
         run: |
-          export IAS3_ACCESS_KEY=$(echo "$RAW_ACCESS" | tr -d '[:space:]')
-          export IAS3_SECRET_KEY=$(echo "$RAW_SECRET" | tr -d '[:space:]')
-          printf "[s3]\naccess = %s\nsecret = %s\n" "$IAS3_ACCESS_KEY" "$IAS3_SECRET_KEY" > ~/.ia
+          python3 - << 'EOF'
+          import os, sys
+          from internetarchive import upload
 
-          ia upload "$IDENTIFIER" movie.mp4 \
-            --metadata="mediatype:movies" \
-            --metadata="title:$TITLE" \
-            --metadata="description:$DESCRIPTION"
+          access_key = os.environ["RAW_ACCESS"].strip()
+          secret_key = os.environ["RAW_SECRET"].strip()
+          identifier = os.environ["IDENTIFIER"].strip()
+          title = os.environ["TITLE"].strip()
+          description = os.environ["DESCRIPTION"].strip()
 
-          echo "=========================================="
-          echo "لینکی ئامادەکراو بۆ Firebase:"
-          echo "https://archive.org/download/$IDENTIFIER/movie.mp4"
-          echo "=========================================="
+          if not access_key or not secret_key:
+              print("❌ هەڵە: IA_ACCESS_KEY یان IA_SECRET_KEY لە GitHub Secrets بەتاڵە!")
+              sys.exit(1)
+
+          if access_key.startswith("wzCg") or secret_key.startswith("5P1E"):
+              print("❌ هەڵە: شوێنی IA_ACCESS_KEY و IA_SECRET_KEY لە GitHub Secrets پێچەوانە دانراون!")
+              sys.exit(1)
+
+          res = upload(
+              identifier,
+              files=["movie.mp4"],
+              metadata={
+                  "mediatype": "movies",
+                  "title": title,
+                  "description": description,
+              },
+              access_key=access_key,
+              secret_key=secret_key,
+              verbose=True,
+          )
+
+          for r in res:
+              if r.status_code not in (200, 201):
+                  print(f"❌ هەڵەی سێرڤەر ({r.status_code}): {r.text}")
+                  sys.exit(1)
+
+          print("==========================================")
+          print("✅ بە سەرکەوتوویی بارکرا! لینکی Firebase:")
+          print(f"https://archive.org/download/{identifier}/movie.mp4")
+          print("==========================================")
+          EOF
