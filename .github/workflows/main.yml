@@ -37,14 +37,15 @@ jobs:
 
       - name: Upload directly to Archive.org
         env:
-          IA_ACCESS: ${{ secrets.IA_ACCESS_KEY }}
-          IA_SECRET: ${{ secrets.IA_SECRET_KEY }}
+          RAW_ACCESS: ${{ secrets.IA_ACCESS_KEY }}
+          RAW_SECRET: ${{ secrets.IA_SECRET_KEY }}
           IDENTIFIER: ${{ github.event.inputs.identifier }}
           TITLE: ${{ github.event.inputs.title }}
           DESCRIPTION: ${{ github.event.inputs.description }}
         run: |
-          mkdir -p ~/.config
-          printf "[s3]\naccess = %s\nsecret = %s\n" "$IA_ACCESS" "$IA_SECRET" > ~/.config/ia.ini
+          export IAS3_ACCESS_KEY=$(echo "$RAW_ACCESS" | tr -d '[:space:]')
+          export IAS3_SECRET_KEY=$(echo "$RAW_SECRET" | tr -d '[:space:]')
+          printf "[s3]\naccess = %s\nsecret = %s\n" "$IAS3_ACCESS_KEY" "$IAS3_SECRET_KEY" > ~/.ia
 
           ia upload "$IDENTIFIER" movie.mp4 \
             --metadata="mediatype:movies" \
