@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: 'لینکی دایرێکتی ڤیدیۆکە (.mp4)'
+        description: 'لینکی ڤیدیۆکە (mp4, m3u8, mkv, ts, ...)'
         required: true
         type: string
       identifier:
-        description: 'ناوێکی تایبەت بێ بۆشایی (نموونە: my-movie-01)'
+        description: 'ناوێکی تایبەت بە ئینگلیزی (نموونە: kurd-movie-01)'
         required: true
         type: string
       title:
@@ -25,18 +25,30 @@ jobs:
   transfer:
     runs-on: ubuntu-latest
     steps:
-      - name: Download and verify video
+      - name: Download and convert any video format to MP4
         env:
           VIDEO_URL: ${{ github.event.inputs.video_url }}
         run: |
-          curl -L -f --retry 3 -A "Mozilla/5.0" -o movie.mp4 "$VIDEO_URL"
-          ls -lh movie.mp4
-          MIME=$(file -b --mime-type movie.mp4)
-          echo "File type: $MIME"
-          if [[ "$MIME" == text/* || "$MIME" == application/json ]]; then
-            echo "❌ هەڵە: ئەم لینکە ڤیدیۆی ڕاستەوخۆ نییە، بەڵکو پەڕەی HTMLـە! تکایە لینکی دایرێکتی .mp4 دابنێ."
-            exit 1
+          curl -L -f --retry 3 -o raw_input "$VIDEO_URL"
+          MIME=$(file -b --mime-type raw_input)
+          echo "Detected MIME: $MIME"
+
+          if [[ "$MIME" == "video/mp4" ]]; then
+            mv raw_input movie.mp4
+          elif [[ "$MIME" == *"mpegurl"* ]] || grep -q "#EXTM3U" raw_input 2>/dev/null; then
+            echo "Converting HLS (m3u8) stream to MP4..."
+            if ! ffmpeg -y -protocol_whitelist file,http,https,tcp,tls,crypto -i "$VIDEO_URL" -c copy -bsf:a aac_adtstoasc movie.mp4; then
+              ffmpeg -y -protocol_whitelist file,http,https,tcp,tls,crypto -i "$VIDEO_URL" -c:v libx264 -preset fast -crf 23 -c:a aac movie.mp4
+            fi
+          else
+            echo "Converting video container ($MIME) to MP4..."
+            if ! ffmpeg -y -i raw_input -c copy movie.mp4; then
+              ffmpeg -y -i raw_input -c:v libx264 -preset fast -crf 23 -c:a aac movie.mp4
+            fi
           fi
+
+          rm -f raw_input
+          ls -lh movie.mp4
 
       - name: Install Internet Archive library
         run: pip install internetarchive
@@ -50,22 +62,19 @@ jobs:
           DESCRIPTION: ${{ github.event.inputs.description }}
         run: |
           python3 - << 'EOF'
-          import os, sys
+          import os, re, sys
           from internetarchive import upload
 
           access_key = os.environ["RAW_ACCESS"].strip()
           secret_key = os.environ["RAW_SECRET"].strip()
-          identifier = os.environ["IDENTIFIER"].strip()
+          raw_id = os.environ["IDENTIFIER"].strip()
           title = os.environ["TITLE"].strip()
           description = os.environ["DESCRIPTION"].strip()
 
-          if not access_key or not secret_key:
-              print("❌ هەڵە: IA_ACCESS_KEY یان IA_SECRET_KEY لە GitHub Secrets بەتاڵە!")
-              sys.exit(1)
-
-          if access_key.startswith("wzCg") or secret_key.startswith("5P1E"):
-              print("❌ هەڵە: شوێنی IA_ACCESS_KEY و IA_SECRET_KEY لە GitHub Secrets پێچەوانە دانراون!")
-              sys.exit(1)
+          # ڕێکخستنی ناوەکە بە شێوەی ئۆتۆماتیکی ئەگەر زۆر کورت بوو یان هێمای هەڵەی تێدابوو
+          identifier = re.sub(r'[^a-zA-Z0-9_.-]', '-', raw_id)
+          if len(identifier) < 5:
+              identifier = f"{identifier}-movie"
 
           res = upload(
               identifier,
